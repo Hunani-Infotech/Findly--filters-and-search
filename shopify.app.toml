@@ -8,6 +8,8 @@ application_url = "https://findly.srhwebagency.com"
 embedded = true
 
 [build]
+# Production / `shopify app deploy`. Local tunnel uses shopify.app.development.toml
+# when APP_ENV=development (see scripts/findly-app-env.mjs).
 automatically_update_urls_on_dev = false
 
 [webhooks]
