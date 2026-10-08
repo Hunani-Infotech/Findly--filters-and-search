@@ -1,0 +1,88 @@
+# Local / tunnel config. Used when APP_ENV=development (npm run dev).
+# Production Partner URLs stay in shopify.app.toml (Hostinger).
+# Learn more: https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "15d512118a672ce93db2d90ad68f826b"
+name = "Findly Smart Filters"
+application_url = "https://findly.srhwebagency.com"
+embedded = true
+
+[build]
+# true so `shopify app dev` rewrites App Home to the Cloudflare tunnel
+# for this dev store only — do not use this file for `shopify app deploy`.
+automatically_update_urls_on_dev = true
+
+[webhooks]
+api_version = "2026-07"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/customers/data_request"
+  compliance_topics = [ "customers/data_request" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/customers/redact"
+  compliance_topics = [ "customers/redact" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/shop/redact"
+  compliance_topics = [ "shop/redact" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app_subscriptions/update"
+  topics = [ "app_subscriptions/update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/bulk_operations/finish"
+  topics = [ "bulk_operations/finish" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/collections/create"
+  topics = [ "collections/create" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/collections/delete"
+  topics = [ "collections/delete" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/collections/update"
+  topics = [ "collections/update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products/create"
+  topics = [ "products/create" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products/delete"
+  topics = [ "products/delete" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products/update"
+  topics = [ "products/update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/inventory_levels/update"
+  topics = [ "inventory_levels/update" ]
+
+[access_scopes]
+scopes = "read_products,read_files,write_files,read_inventory,read_locations,read_content,read_markets,read_metaobjects"
+optional_scopes = [ "read_companies" ]
+use_legacy_install_flow = false
+
+[auth]
+redirect_urls = [ "https://findly.srhwebagency.com/auth/callback" ]
+
+[app_proxy]
+url = "https://findly.srhwebagency.com/apps/smart-filter"
+subpath = "smart-filter"
+prefix = "apps"
+
+[pos]
+embedded = false
