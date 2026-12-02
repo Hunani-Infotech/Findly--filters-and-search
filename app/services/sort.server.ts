@@ -159,6 +159,8 @@ export function sortProductRows(
     const copy = [...products];
     const time = (row: ProductFacetRow) =>
       row.publishedAt ? row.publishedAt.getTime() : 0;
+    const byTitle = (a: ProductFacetRow, b: ProductFacetRow) =>
+      a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
     switch (sort) {
       case "title_asc":
         ordered = copy.sort((a, b) =>
@@ -171,10 +173,15 @@ export function sortProductRows(
         );
         break;
       case "price_asc":
-        ordered = copy.sort((a, b) => a.priceMin - b.priceMin);
+        ordered = copy.sort(
+          (a, b) => a.priceMin - b.priceMin || byTitle(a, b),
+        );
         break;
+      // Cards show "From {priceMin}", so both directions must rank on priceMin.
       case "price_desc":
-        ordered = copy.sort((a, b) => b.priceMax - a.priceMax);
+        ordered = copy.sort(
+          (a, b) => b.priceMin - a.priceMin || byTitle(a, b),
+        );
         break;
       case "date_desc":
         ordered = copy.sort((a, b) => time(b) - time(a));

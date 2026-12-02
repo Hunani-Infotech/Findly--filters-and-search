@@ -102,6 +102,16 @@ async function seedShopData() {
       position: 1,
       publishedAt: new Date("2025-01-01"),
     },
+    {
+      productGid: "gid://shopify/Product/9404004",
+      handle: "delta-range",
+      title: "Delta Range",
+      vendor: "Northwind",
+      priceMin: 20,
+      priceMax: 500,
+      position: 3,
+      publishedAt: new Date("2023-01-01"),
+    },
   ];
 
   for (const product of products) {
@@ -196,8 +206,8 @@ try {
   }
 
   const featured = await payload("manual");
-  if (titles(featured).join(",") !== "Alpha Mid,Beta Pricey,Zeta Cheap") {
-    fail(`manual/collection order expected Alpha,Beta,Zeta got ${titles(featured)}`);
+  if (titles(featured).join(",") !== "Alpha Mid,Beta Pricey,Zeta Cheap,Delta Range") {
+    fail(`manual/collection order expected Alpha,Beta,Zeta,Delta got ${titles(featured)}`);
   }
   if (featured.data.settings?.hideSortDropdown !== false) {
     fail("hideSortDropdown should be false");
@@ -219,8 +229,16 @@ try {
   log.info("price low-high on filtered collection is correct");
 
   const priceHigh = await payload("price_desc");
-  if (titles(priceHigh)[0] !== "Beta Pricey") {
-    fail(`price high-low expected Beta first, got ${titles(priceHigh)}`);
+  if (titles(priceHigh).join(",") !== "Beta Pricey,Alpha Mid,Delta Range,Zeta Cheap") {
+    fail(
+      `price high-low must rank by priceMin (reverse of low-high), got ${titles(priceHigh)}`,
+    );
+  }
+  const priceLowAll = await payload("price_asc");
+  if (titles(priceLowAll).reverse().join(",") !== titles(priceHigh).join(",")) {
+    fail(
+      `price high-low must be the exact reverse of low-high, got ${titles(priceLowAll)} vs ${titles(priceHigh)}`,
+    );
   }
 
   const az = await payload("title_asc");
@@ -244,7 +262,7 @@ try {
   if (hiddenPayload.data.settings?.hideSortDropdown !== true) {
     fail("payload must expose hideSortDropdown true");
   }
-  if (titles(hiddenPayload).join(",") !== "Zeta Cheap,Alpha Mid,Beta Pricey") {
+  if (titles(hiddenPayload).join(",") !== "Zeta Cheap,Delta Range,Alpha Mid,Beta Pricey") {
     fail(
       `hidden dropdown still applies default price_asc, got ${titles(hiddenPayload)}`,
     );
