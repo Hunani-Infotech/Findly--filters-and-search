@@ -573,6 +573,29 @@ export async function fetchActiveSubscriptions(
   return json.data?.currentAppInstallation?.activeSubscriptions ?? [];
 }
 
+/** True if Shopify lists another ACTIVE paid charge, or the lookup fails (caller must not demote). */
+async function otherActivePaidOrUnknown(
+  admin: GraphqlAdmin,
+  excludeGid: string,
+): Promise<boolean> {
+  try {
+    const response = await admin.graphql(ACTIVE_SUBSCRIPTIONS_QUERY);
+    const json = (await response.json()) as {
+      errors?: unknown[];
+      data?: {
+        currentAppInstallation?: {
+          activeSubscriptions?: ShopifyActiveSubscription[];
+        } | null;
+      };
+    };
+    const subs = json.data?.currentAppInstallation?.activeSubscriptions;
+    if (json.errors?.length || !subs) return true;
+    return subs.some((s) => isShopifyActivePaid(s) && s.id !== excludeGid);
+  } catch {
+    return true;
+  }
+}
+
 const SAVED_APP_SUBSCRIPTION_QUERY = `#graphql
 query SavedAppSubscription($id: ID!) {
   node(id: $id) {
@@ -733,7 +756,10 @@ async function declineShopifySubscriptionBestEffort(
   admin: GraphqlAdmin,
   subscriptionGid: string,
   shopLabel: string,
+  chargeLabel?: string,
 ) {
+  const what = chargeLabel ?? "unusable charge";
+  const failSuffix = chargeLabel ? "" : " — creating a replacement charge";
   try {
     const response = await admin.graphql(
       `#graphql
@@ -758,20 +784,20 @@ async function declineShopifySubscriptionBestEffort(
     ];
     if (errors.length) {
       log.warn(
-        `[billing] could not decline unusable charge for ${shopLabel} id=${subscriptionGid}: ${errors
+        `[billing] could not decline ${what} for ${shopLabel} id=${subscriptionGid}: ${errors
           .map((e: { message?: string }) => e.message || "error")
-          .join("; ")} — creating a replacement charge`,
+          .join("; ")}${failSuffix}`,
       );
       return;
     }
     log.info(
-      `[billing] declined unusable charge for ${shopLabel} id=${subscriptionGid} status=${json.data?.appSubscriptionCancel?.appSubscription?.status ?? "unknown"}`,
+      `[billing] declined ${what} for ${shopLabel} id=${subscriptionGid} status=${json.data?.appSubscriptionCancel?.appSubscription?.status ?? "unknown"}`,
     );
   } catch (error) {
     log.warn(
-      `[billing] decline unusable charge failed for ${shopLabel} id=${subscriptionGid}: ${
+      `[billing] decline ${what} failed for ${shopLabel} id=${subscriptionGid}: ${
         error instanceof Error ? error.message : String(error)
-      } — creating a replacement charge`,
+      }${failSuffix}`,
     );
   }
 }
@@ -919,12 +945,19 @@ export async function startOrReusePaidSubscription(
     const local = await prisma.subscription.findUnique({
       where: { shopId },
     });
+    // A saved approval URL is only reusable for the plan it was created for.
+    const pendingIsRequestedPlan =
+      Boolean(local) && planKeyFromName(local!.planName) === planKey;
     const savedCharge =
-      !hasActivePaid && local && isLocalPendingStatus(local.status)
+      !hasActivePaid &&
+      pendingIsRequestedPlan &&
+      local &&
+      isLocalPendingStatus(local.status)
         ? await lookupSavedCharge(admin, local.shopifySubscriptionId)
         : "closed";
     if (
       !hasActivePaid &&
+      pendingIsRequestedPlan &&
       local &&
       pendingChargeMatchesMode(local, testCharge) &&
       savedCharge !== "closed"
@@ -986,7 +1019,16 @@ export async function startOrReusePaidSubscription(
       };
     }
 
-    if (result.appSubscription?.id) {
+    if (result.appSubscription?.id && hasActivePaid) {
+      // Keep the ACTIVE row (and its caps) until Shopify reports the replacement ACTIVE.
+      logBillingAudit({
+        shop: shopDomain,
+        action: "create",
+        shopifySubscriptionId: result.appSubscription.id,
+        status: result.appSubscription.status || "PENDING",
+        requestId,
+      });
+    } else if (result.appSubscription?.id) {
       await persistPendingSubscription({
         shopId,
         shopifySubscriptionId: result.appSubscription.id,
@@ -997,6 +1039,35 @@ export async function startOrReusePaidSubscription(
         requestId,
       });
       clearBillingCaches({ id: shopId, domain: shopDomain });
+      // Superseded pending charge for another plan: close its approval link only
+      // after the new charge is saved. The merchant can still approve the old link
+      // in another tab, and Shopify has no compare-and-cancel, so re-read it and
+      // cancel only while it is still pending. Fire-and-forget: never delays the redirect.
+      const supersededId = local?.shopifySubscriptionId;
+      if (
+        local &&
+        supersededId &&
+        supersededId !== result.appSubscription.id &&
+        !pendingIsRequestedPlan &&
+        isLocalPendingStatus(local.status) &&
+        Boolean(local.test) === testCharge
+      ) {
+        const supersededLabel = `superseded pending charge (${local.planName})`;
+        void (async () => {
+          if ((await lookupSavedCharge(admin, supersededId)) !== "pending") {
+            log.info(
+              `[billing] skip decline of ${supersededLabel} for ${shopDomain} id=${supersededId}: no longer pending`,
+            );
+            return;
+          }
+          await declineShopifySubscriptionBestEffort(
+            admin,
+            supersededId,
+            shopDomain,
+            supersededLabel,
+          );
+        })();
+      }
     }
 
     return { kind: "created", confirmationUrl: result.confirmationUrl };
@@ -1284,7 +1355,7 @@ export async function reconcileBillingFromShopify(
 export async function mirrorAppSubscriptionWebhook(
   shopDomain: string,
   payload: unknown,
-  opts?: { requestId?: string },
+  opts?: { requestId?: string; admin?: GraphqlAdmin },
 ): Promise<{ applied: boolean; status: string | null }> {
   const body =
     payload && typeof payload === "object" && !Array.isArray(payload)
@@ -1326,9 +1397,24 @@ export async function mirrorAppSubscriptionWebhook(
   ) {
     if (!idMatches && localId) {
       log.info(
-        `[billing] webhook ${status} for ${shopDomain} id=${subscriptionGid || "none"} ignored (local id=${localId})`,
+        `[billing] webhook ${status} for ${shopDomain} id=${subscriptionGid || "none"} ignored: not the current subscription (local id=${localId})`,
       );
       return { applied: false, status };
+    }
+    // A replacement may already be ACTIVE (paid→paid switch): then the queued
+    // billing.syncFromShopify stores it. Otherwise demote here so a skipped or
+    // failed worker job cannot leave paid caps on. Without an admin client the
+    // offline token is gone (uninstall race), so demote too.
+    if (idMatches && hasActivePaidSubscription(shop.subscription)) {
+      const replacementActive = opts?.admin
+        ? await otherActivePaidOrUnknown(opts.admin, subscriptionGid)
+        : false;
+      if (replacementActive) {
+        log.info(
+          `[billing] webhook ${status} for ${shopDomain} id=${subscriptionGid} is the stored ACTIVE charge with a replacement ACTIVE (or lookup failed); deferring to billing.syncFromShopify`,
+        );
+        return { applied: false, status };
+      }
     }
     await applyLocalFreePlan(shop.id, { requestId: opts?.requestId });
     logBillingAudit({
