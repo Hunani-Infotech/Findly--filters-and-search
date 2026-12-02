@@ -1937,11 +1937,6 @@
     }
     trace.href = String(location.href || "");
     trace.updatedAt = entry.at;
-    try {
-      console.log(TRACE_PREFIX, event, entry);
-    } catch (err) {
-      /* ignore */
-    }
     return entry;
   }
 
