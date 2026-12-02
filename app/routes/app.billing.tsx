@@ -187,7 +187,13 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       };
     }
     const named = planKeyFromName(latest.subscription?.planName);
-    requested = isPaidPlanKey(named) ? named : "standard";
+    if (!isPaidPlanKey(named)) {
+      return {
+        error:
+          "The pending Shopify charge does not match a Findly plan. Choose Standard, Pro, or Plus to start a new one.",
+      };
+    }
+    requested = named;
   }
 
   if (!isPaidPlanKey(requested)) {

@@ -791,6 +791,13 @@
     widget._visibleHandles = allow.slice();
   }
 
+  /** Undo enforceFilteredGrid once the theme listing is native again. */
+  function releaseFilteredGrid() {
+    var hidden = document.querySelectorAll("[data-sf-infinite-hidden='1']");
+    var i;
+    for (i = 0; i < hidden.length; i++) hideUnauthorizedCard(hidden[i], false);
+  }
+
   function scheduleFilteredGridEnforce(widget) {
     if (!widget) return;
     enforceFilteredGrid(widget);
@@ -2306,6 +2313,7 @@
         unhideThemePagers();
         restoreThemeInfiniteAll(this);
         stopFilteredGridWatch(this);
+        releaseFilteredGrid();
         var idleRoots = findThemePagers();
         var r;
         for (r = 0; r < idleRoots.length; r++) restorePager(idleRoots[r]);

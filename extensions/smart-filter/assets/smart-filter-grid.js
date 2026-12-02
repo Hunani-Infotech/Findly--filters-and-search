@@ -4247,6 +4247,13 @@
       stripThemeWidthClasses(listing);
       return parent;
     }
+    /* Already peeled on an earlier sync: outer shells copy `collection-wrapper`,
+       so the climb below would never accept them and would add another shell. */
+    var peeled = parent.closest && parent.closest("[data-sf-theme-width]");
+    if (peeled && peeled !== listing) {
+      stripThemeWidthClasses(listing);
+      return peeled;
+    }
     var climb = parent;
     var hops = 0;
     while (climb && climb.nodeType === 1 && hops < 8) {
@@ -4994,8 +5001,8 @@
     var parent = host.parentNode;
     if (
       parent.classList &&
-      parent.classList.contains("sf-layout-main") &&
-      !isProductGridLike(parent)
+      (parent.classList.contains("sf-results-slot") ||
+        (parent.classList.contains("sf-layout-main") && !isProductGridLike(parent)))
     ) {
       return parent;
     }
@@ -5003,6 +5010,12 @@
       if (host.classList) host.classList.remove("sf-layout-main");
       var gridWrap = document.createElement("div");
       gridWrap.className = "sf-layout-main";
+      /* Horizon's `.collection-wrapper` grid places children by column; Dawn's
+         `.sf-layout-main > #product-grid` rules need the wrapper stripped by repair. */
+      if (parent.classList && parent.classList.contains("collection-wrapper")) {
+        gridWrap.className = "sf-layout-main sf-results-slot";
+        gridWrap.setAttribute("data-sf-wrap", "1");
+      }
       if (!attachWrapper(parent, gridWrap, host)) return host;
       if (!takeInto(gridWrap, host)) return host;
       return gridWrap;
@@ -5013,6 +5026,7 @@
     if (!needsBlockMainWrap(host)) return host;
     var wrap = document.createElement("div");
     wrap.className = "sf-layout-main";
+    wrap.setAttribute("data-sf-wrap", "1");
     if (!attachWrapper(parent, wrap, host)) return host;
     if (!takeInto(wrap, host)) return host;
     return wrap;
@@ -5657,6 +5671,8 @@
       var stamped = layout.querySelectorAll(".sf-layout-main");
       var si;
       for (si = 0; si < stamped.length; si++) {
+        /* Our own wrappers are the column main, not a mis-stamped theme shell. */
+        if (stamped[si].getAttribute("data-sf-wrap") === "1") continue;
         if (
           isProductGridLike(stamped[si]) ||
           isThemeManagedGrid(stamped[si]) ||
@@ -9050,11 +9066,22 @@
       widget._nativeGridParent = parent;
     }
     var snapshot = widget._nativeGridOrder;
+    /* Theme infinite scroll appends later pages after the snapshot; keep them after. */
+    var anchor = null;
+    var seenSnapshot = false;
+    var c;
+    for (c = parent.firstElementChild; c; c = c.nextElementSibling) {
+      if (snapshot.indexOf(c) !== -1) seenSnapshot = true;
+      else if (seenSnapshot) {
+        anchor = c;
+        break;
+      }
+    }
     var i;
     for (i = 0; i < snapshot.length; i++) {
       var el = snapshot[i];
       if (!el || el.nodeType !== 1) continue;
-      parent.appendChild(el);
+      parent.insertBefore(el, anchor);
     }
   }
 

@@ -11,7 +11,7 @@ import {
 } from "../services/webhook-delivery.server";
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { shop, topic, payload, webhookId: authWebhookId } =
+  const { shop, topic, payload, webhookId: authWebhookId, admin } =
     await authenticateWebhookSafe(request);
   log.info(`Received ${topic} webhook for ${shop}`);
 
@@ -35,6 +35,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // offline token is already gone (uninstall race). ACTIVE still needs GraphQL.
   const mirrored = await mirrorAppSubscriptionWebhook(shop, payload, {
     requestId: webhookId,
+    admin,
   });
   if (mirrored.applied) {
     log.info(

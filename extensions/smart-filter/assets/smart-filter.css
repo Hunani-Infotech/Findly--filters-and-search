@@ -3096,6 +3096,13 @@ results-list > .sf-collection-layout,
   min-width: 0;
 }
 
+/* Horizon places `.main-collection-grid` by class; the wrapper between it and the
+   `.collection-wrapper` grid is otherwise auto-placed into the gutter track. */
+.collection-wrapper > .sf-results-slot {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 results-list:has(.sf-collection-layout):not(.product-grid):not(.main-collection-grid),
 .product-grid-container:has(.sf-collection-layout):not(.product-grid):not(.main-collection-grid) {
   display: block !important;
