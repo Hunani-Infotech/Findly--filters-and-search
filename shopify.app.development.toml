@@ -86,3 +86,7 @@ prefix = "apps"
 
 [pos]
 embedded = false
+# Storefront code only contacts the shop itself and the app proxy.
+# No other external origins are contacted.
+[network_access]
+allowed_sources = []
