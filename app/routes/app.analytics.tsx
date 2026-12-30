@@ -1,0 +1,258 @@
+import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { useLoaderData, useSearchParams } from "react-router";
+import {
+  Banner,
+  BlockStack,
+  Card,
+  InlineGrid,
+  InlineStack,
+  Layout,
+  Page,
+  Select,
+  Text,
+} from "@shopify/polaris";
+import { useAppBridge } from "@shopify/app-bridge-react";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+import {
+  loadAnalyticsDashboard,
+  type AnalyticsRange,
+} from "../services/analytics.server";
+import { authenticateAdminAllowReviewBot } from "../lib/admin-auth.server";
+import { ensureShopAccess } from "../services/billing.server";
+import { csvCell, downloadCsv } from "../utils/csv";
+import { useEmbeddedNavigate } from "../hooks/use-embedded-navigate";
+
+export { AnalyticsPageSkeleton as HydrateFallback } from "../components/admin-skeletons";
+
+const DATE_RANGE_OPTIONS = [
+  { label: "This month", value: "this_month" },
+  { label: "Last 7 days", value: "last_7" },
+  { label: "Last 30 days", value: "last_30" },
+];
+
+const RANGE_VALUES = new Set<string>(
+  DATE_RANGE_OPTIONS.map((option) => option.value),
+);
+
+type CountRow = { label: string; count: number };
+
+function parseRange(value: string | null): AnalyticsRange {
+  if (value && RANGE_VALUES.has(value)) return value as AnalyticsRange;
+  return "this_month";
+}
+
+function countRowsToCsv(section: string, rows: CountRow[]) {
+  return rows.map((row) =>
+    [section, row.label, row.count].map(csvCell).join(","),
+  );
+}
+
+type AnalyticsDashboard = Awaited<ReturnType<typeof loadAnalyticsDashboard>>;
+
+function analyticsCsv(dashboard: AnalyticsDashboard) {
+  const metricRows = [
+    ["Unique visitors", dashboard.metrics.uniqueVisitors],
+    ["Unique desktop", dashboard.metrics.uniqueDesktop],
+    ["Unique mobile", dashboard.metrics.uniqueMobile],
+    ["Filter events", dashboard.metrics.filterCount],
+  ].map((row) => row.map(csvCell).join(","));
+
+  const listRows = [
+    ...countRowsToCsv("Top filter option value", dashboard.topFilterValues),
+    ...countRowsToCsv("Usually filtered together", dashboard.filterCombos),
+    ...countRowsToCsv("Most visited products", dashboard.mostVisited),
+  ];
+
+  return [
+    ["Metric", "Value"].map(csvCell).join(","),
+    ...metricRows,
+    "",
+    ["Section", "Label", "Count"].map(csvCell).join(","),
+    ...listRows,
+  ].join("\n");
+}
+
+function InsightCard({ title, rows }: { title: string; rows: CountRow[] }) {
+  return (
+    <Card>
+      <BlockStack gap="200">
+        <Text as="h2" variant="headingMd">
+          {title}
+        </Text>
+        {rows.length === 0 ? (
+          <Text as="p" tone="subdued">
+            There was no data found for this date range.
+          </Text>
+        ) : (
+          <BlockStack gap="150">
+            {rows.map((row) => (
+              <InlineStack key={`${title}-${row.label}`} align="space-between" wrap={false}>
+                <Text as="span" truncate>
+                  {row.label}
+                </Text>
+                <Text as="span" variant="bodyMd" fontWeight="semibold">
+                  {row.count}
+                </Text>
+              </InlineStack>
+            ))}
+          </BlockStack>
+        )}
+      </BlockStack>
+    </Card>
+  );
+}
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const auth = await authenticateAdminAllowReviewBot(request);
+  const url = new URL(request.url);
+  const range = parseRange(url.searchParams.get("range"));
+  if (auth.bot) {
+    return {
+      retentionDays: 90,
+      range,
+      from: new Date(0).toISOString(),
+      metrics: {
+        uniqueVisitors: 0,
+        ctr: 0,
+        noResultRate: 0,
+        uniqueDesktop: 0,
+        uniqueMobile: 0,
+        searchCount: 0,
+        filterCount: 0,
+      },
+      sessions: [],
+      topQueries: [],
+      noResultQueries: [],
+      topFilterValues: [],
+      filterCombos: [],
+      mostVisited: [],
+    };
+  }
+  const { session } = auth;
+  const { shop, plan } = await ensureShopAccess(session.shop);
+  const dashboard = await loadAnalyticsDashboard(shop.id, range, plan);
+  return dashboard;
+};
+
+export default function AnalyticsPage() {
+  const dashboard = useLoaderData<typeof loader>();
+  const navigate = useEmbeddedNavigate();
+  const [searchParams] = useSearchParams();
+  const shopify = useAppBridge();
+  const metrics = [
+    { label: "Unique visitors", value: String(dashboard.metrics.uniqueVisitors) },
+    { label: "Filter events", value: String(dashboard.metrics.filterCount) },
+    { label: "Unique desktop", value: String(dashboard.metrics.uniqueDesktop) },
+    { label: "Unique mobile", value: String(dashboard.metrics.uniqueMobile) },
+  ];
+  const sessionRows = dashboard.sessions.map((session) => ({
+    date: session.date,
+    count: session.filter,
+  }));
+
+  return (
+    <Page
+      title="Analytics"
+      subtitle="Filter usage from the storefront widgets"
+      backAction={{ content: "Home", onAction: () => navigate("/app") }}
+      secondaryActions={[
+        {
+          content: "Export",
+          onAction: () => {
+            downloadCsv(
+              `findly-analytics-${dashboard.range}.csv`,
+              analyticsCsv(dashboard),
+            );
+            shopify.toast.show("Exported analytics CSV");
+          },
+        },
+      ]}
+    >
+      <Layout>
+        <Layout.Section>
+          <BlockStack gap="400">
+            <Banner tone="info">
+              <p>
+                Events are retained for {dashboard.retentionDays} days.
+                Development and Standard keep 90 days. Pro keeps 180 days. Plus
+                keeps 365 days.
+              </p>
+            </Banner>
+
+            <Select
+              label="Date range"
+              options={DATE_RANGE_OPTIONS}
+              value={dashboard.range}
+              onChange={(value) => {
+                const params = new URLSearchParams(searchParams);
+                params.set("range", value);
+                navigate(`/app/analytics?${params.toString()}`);
+              }}
+            />
+
+            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+              {metrics.map((metric) => (
+                <Card key={metric.label}>
+                  <BlockStack gap="100">
+                    <Text as="p" tone="subdued">
+                      {metric.label}
+                    </Text>
+                    <Text as="p" variant="headingLg">
+                      {metric.value}
+                    </Text>
+                  </BlockStack>
+                </Card>
+              ))}
+            </InlineGrid>
+
+            <Card>
+              <BlockStack gap="200">
+                <Text as="h2" variant="headingMd">
+                  Filter sessions
+                </Text>
+                {sessionRows.length === 0 ? (
+                  <Text as="p" tone="subdued">
+                    There was no data found for this date range.
+                  </Text>
+                ) : (
+                  <BlockStack gap="150">
+                    {sessionRows.map((row) => (
+                      <InlineStack
+                        key={row.date}
+                        align="space-between"
+                        wrap={false}
+                      >
+                        <Text as="span">{row.date}</Text>
+                        <Text as="span" variant="bodyMd" fontWeight="semibold">
+                          {row.count}
+                        </Text>
+                      </InlineStack>
+                    ))}
+                  </BlockStack>
+                )}
+              </BlockStack>
+            </Card>
+
+            <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
+                <InsightCard
+                  title="Top filter option value"
+                  rows={dashboard.topFilterValues}
+                />
+                <InsightCard
+                  title="Usually filtered together"
+                  rows={dashboard.filterCombos}
+                />
+                <InsightCard
+                  title="Most visited products"
+                  rows={dashboard.mostVisited}
+                />
+              </InlineGrid>
+          </BlockStack>
+        </Layout.Section>
+      </Layout>
+    </Page>
+  );
+}
+
+export const headers: HeadersFunction = (headersArgs) =>
+  boundary.headers(headersArgs);

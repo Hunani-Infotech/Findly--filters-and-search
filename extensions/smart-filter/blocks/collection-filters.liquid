@@ -1,0 +1,333 @@
+{% assign sf_findly_disabled = false %}
+{% if app.metafields.findly.disabled.value == true or app.metafields.findly.disabled.value == 'true' %}
+  {% assign sf_findly_disabled = true %}
+{% endif %}
+{% unless sf_findly_disabled %}
+<link rel="stylesheet" href="{{ 'smart-filter-check.min.css' | asset_url }}" media="all">
+<link rel="stylesheet" href="{{ 'smart-filter-ui.min.css' | asset_url }}" media="all">
+{% assign sf_storefront_v2 = false %}
+{% if app.metafields.findly.storefront_v2.value == true or app.metafields.findly.storefront_v2.value == 'true' %}
+  {% assign sf_storefront_v2 = true %}
+{% endif %}
+{% # Theme-agnostic first-paint gate: hide Liquid products once until filters settle. %}
+<script>
+  (function () {
+    if (window.__FINDLY_LOADING_OWNER) return;
+    window.__FINDLY_LOADING_OWNER = true;
+    var root = document.documentElement;
+    if (!root || !root.classList) return;
+    var nativeHideOff = {{ block.settings.disable_native_filter_hiding | json }};
+    var refine = false;
+    try {
+      var path = String(window.location.pathname || "");
+      var onSearch = /\/search(\/|$)/i.test(path);
+      var parts = (String(window.location.search || "").replace(/^\?/, "") + "&" + String(window.location.hash || "").replace(/^#/, "")).split("&");
+      var pi;
+      for (pi = 0; pi < parts.length; pi++) {
+        var rawKey = String(parts[pi].split("=")[0] || "").replace(/\+/g, " ");
+        var key = rawKey;
+        try {
+          key = decodeURIComponent(rawKey);
+        } catch (keyErr) {
+          key = rawKey;
+        }
+        if (!key) continue;
+        if (key.indexOf("f.") === 0 || key.indexOf("filter.") === 0 || key === "sort_by") refine = true;
+        var rawVal = String(parts[pi].split("=").slice(1).join("=") || "");
+        var val = rawVal;
+        try {
+          val = decodeURIComponent(rawVal.replace(/\+/g, " "));
+        } catch (valErr) {
+          val = rawVal;
+        }
+        if (key === "sf" && String(val || "").trim()) refine = true;
+        if (onSearch && key === "q" && String(val || "").trim()) refine = true;
+      }
+    } catch (err) {
+      refine = false;
+    }
+    if (!nativeHideOff && refine) {
+      root.classList.add("sf-filter-loading");
+      root.classList.remove("sf-filter-ready");
+    }
+    if ({{ sf_storefront_v2 | json }}) {
+      root.classList.add("sf-storefront-v2");
+      window.__FINDLY_V2_FAILSAFE = true;
+      window.__FINDLY_V2_TIMER = window.setTimeout(function () {
+        window.__FINDLY_LOADING_SETTLED = true;
+        root.classList.remove("sf-filter-loading");
+        if (!root.classList.contains("sf-filter-ready")) {
+          root.classList.add("sf-filter-ready");
+        }
+      }, 3000);
+    }
+    window.setTimeout(function () {
+      if (window.__FINDLY_GRID_JS) return;
+      window.__FINDLY_LOADING_SETTLED = true;
+      root.classList.remove("sf-filter-loading");
+      var busy = document.querySelectorAll(".findly-grid-is-busy");
+      var i;
+      for (i = 0; i < busy.length; i++) {
+        busy[i].classList.remove("findly-grid-is-busy");
+      }
+    }, 8000);
+  })();
+</script>
+{% comment %}
+  Companion load order (all defer, never async): privacy → dom → facets → fetch →
+  boot → pager → grid → top-pop → perf → theme. Schema javascript
+  (smart-filter.min.js) is injected by Shopify after this Liquid and must stay
+  last so __FINDLY_FACET_UTILS exists before Widget boot.
+{% endcomment %}
+<script src="{{ 'smart-filter-privacy.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-dom.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-facets.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-fetch.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-boot.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-pager.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-grid.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-top-pop.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-perf.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-theme.min.js' | asset_url }}" defer></script>
+<script>
+  window.__FINDLY_ASSET_URLS = {
+    "smart-filter-check.min.css": {{ 'smart-filter-check.min.css' | asset_url | json }},
+    "smart-filter-ui.min.css": {{ 'smart-filter-ui.min.css' | asset_url | json }},
+    "smart-filter.min.css": {{ 'smart-filter.min.css' | asset_url | json }},
+    "smart-filter-grid.min.js": {{ 'smart-filter-grid.min.js' | asset_url | json }},
+    "smart-filter-theme.min.js": {{ 'smart-filter-theme.min.js' | asset_url | json }},
+    "smart-filter.min.js": {{ 'smart-filter.min.js' | asset_url | json }}
+  };
+</script>
+{% if request.page_type == 'search' %}
+  {% if search.types.size == 1 and search.types contains 'product' %}
+    {% assign sf_catalog_count = search.results_count | default: 0 %}
+  {% else %}
+    {% assign sf_catalog_count = '' %}
+  {% endif %}
+{% else %}
+  {% assign sf_catalog_count = collection.all_products_count | default: collection.products_count | default: 0 %}
+{% endif %}
+{% comment %}
+  Page size must be theme page size (products per page), never search.results.size
+  (that is often the hit total and falsely hides pagination when total <= pageSize).
+{% endcomment %}
+{% assign sf_page_size = 16 %}
+{% if collection.products.size >= 8 and collection.products.size <= 48 %}
+  {% assign sf_page_size = collection.products.size %}
+{% endif %}
+{% comment %}
+  Layout/counts owned by Findly app Settings after load. First paint prefers
+  orphan theme values if still present, else defaults (left / counts on).
+{% endcomment %}
+{% assign sf_position = block.settings.position | default: "left" %}
+{% unless sf_position == "left" or sf_position == "right" or sf_position == "top" or sf_position == "offcanvas" %}
+  {% assign sf_position = "left" %}
+{% endunless %}
+{% assign sf_show_counts = true %}
+{% if block.settings.show_counts == false %}
+  {% assign sf_show_counts = false %}
+{% endif %}
+<div
+  id="smart-filter-root"
+  class="smart-filter smart-filter--{{ sf_position }} sf-layout-stub"
+  data-collection-id="{% if request.page_type == 'collection' or template contains 'collection' %}{{ collection.id }}{% endif %}"
+  data-collection-handle="{% if request.page_type == 'collection' or template contains 'collection' %}{{ collection.handle }}{% endif %}"
+  data-page-size="{{ sf_page_size }}"
+  {% if template contains 'search' %}data-search-query="{{ search.terms | default: request.params.q | escape }}"{% endif %}
+  data-proxy-base="/apps/smart-filter"
+  data-position="{{ sf_position }}"
+  data-show-counts="{% if sf_show_counts %}true{% else %}false{% endif %}"
+  data-findly-disable-native-hide="{% if block.settings.disable_native_filter_hiding %}true{% else %}false{% endif %}"
+  data-findly-storefront-v2="{% if sf_storefront_v2 %}true{% else %}false{% endif %}"
+  data-findly-catalog-count="{{ sf_catalog_count }}"
+  data-locale="{{ request.locale.iso_code }}"
+  data-country="{{ localization.country.iso_code }}"
+  data-currency="{{ cart.currency.iso_code }}"
+  data-company-location="{% if customer.current_location %}{{ customer.current_location.id }}{% endif %}"
+  data-i18n-clear-search="{{ "blocks.collection_filters.clear_search" | t }}"
+  data-i18n-search-placeholder="{{ "blocks.collection_filters.search_placeholder" | t }}"
+  {{ block.shopify_attributes }}
+>
+  <button
+    type="button"
+    class="sf-toggle"
+    data-drawer-toggle
+    aria-expanded="false"
+    aria-controls="smart-filter-panel"
+  >
+    <svg class="sf-icon" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M2.5 5h11M2.5 11h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="6.25" cy="5" r="1.75" fill="currentColor"/>
+      <circle cx="9.75" cy="11" r="1.75" fill="currentColor"/>
+    </svg>
+    <span class="sf-btn-label">{{ "blocks.collection_filters.filter" | t }}</span>
+    <span class="sf-badge" data-drawer-count hidden></span>
+  </button>
+  <script>
+  (function () {
+    if (document.querySelector(".sf-toolbar")) return;
+    var root = document.getElementById("smart-filter-root");
+    if (!root) return;
+    var position = String(root.getAttribute("data-position") || "");
+    var offcanvas = position === "offcanvas" || root.classList.contains("smart-filter--offcanvas");
+    var mobile = false;
+    try { mobile = window.matchMedia("(max-width: 989px)").matches; }
+    catch (e) { mobile = window.innerWidth < 990; }
+    if (!mobile && !offcanvas) return;
+    var toggle = root.querySelector("[data-drawer-toggle]");
+    if (!toggle) return;
+    var grid =
+      document.querySelector("#ProductGridContainer") ||
+      document.querySelector("#CollectionProductGrid") ||
+      document.querySelector(".product-grid-container") ||
+      document.querySelector("#product-grid") ||
+      document.querySelector("ul.product-grid") ||
+      document.querySelector("ol.product-grid") ||
+      document.querySelector(".main-collection-grid") ||
+      document.querySelector("results-list");
+    if (!grid || !grid.parentNode) return;
+    if (grid.closest && grid.closest(".smart-filter, .sf-panel")) return;
+    var toolbar = document.createElement("div");
+    toolbar.className = "sf-toolbar";
+    toolbar.setAttribute("data-sf-reserved", "1");
+    var end = document.createElement("div");
+    end.className = "sf-toolbar-end";
+    var actions = document.createElement("div");
+    actions.className = "sf-toolbar-actions";
+    toggle.classList.add("sf-toggle-toolbar");
+    if (toggle.getAttribute("data-sf-tap-armed") !== "1") {
+      toggle.setAttribute("data-sf-tap-armed", "1");
+      toggle.addEventListener("click", function () {
+        if (toggle.getAttribute("data-sf-drawer-bound") === "1") return;
+        window.__FINDLY_DRAWER_TAP = Date.now();
+        toggle.setAttribute("aria-busy", "true");
+      });
+    }
+    actions.appendChild(toggle);
+    end.appendChild(actions);
+    toolbar.appendChild(end);
+    var chips = document.createElement("div");
+    chips.className = "sf-page-chips";
+    chips.setAttribute("data-page-filter-chips", "");
+    chips.hidden = true;
+    grid.parentNode.insertBefore(toolbar, grid);
+    grid.parentNode.insertBefore(chips, grid);
+  })();
+  </script>
+  <div class="sf-sort" data-sort-wrap hidden>
+    <div class="sf-sort-row">
+      <label class="sf-sort-label" for="smart-filter-sort">
+        {{ "blocks.collection_filters.sort" | t }}
+      </label>
+      <select id="smart-filter-sort" class="sf-sort-select" data-sort></select>
+    </div>
+  </div>
+  <div
+    class="sf-search"
+    data-collection-search-wrap
+    data-clear-search-label="{{ "blocks.collection_filters.clear_search" | t | escape }}"
+    hidden
+  >
+    <label class="sf-search-label" for="smart-filter-collection-q">
+      {{ "blocks.collection_filters.search" | t }}
+    </label>
+    <div class="sf-search-field">
+      <span class="sf-search-icon" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <circle cx="8" cy="8" r="5.1" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M11.8 11.8L15.4 15.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <input
+        id="smart-filter-collection-q"
+        class="sf-search-input"
+        type="search"
+        data-collection-search
+        placeholder="{{ "blocks.collection_filters.search_placeholder" | t }}"
+        autocomplete="off"
+        enterkeyhint="search"
+      >
+      <button
+        type="button"
+        class="sf-search-clear"
+        data-collection-search-clear
+        hidden
+        aria-label="{{ "blocks.collection_filters.clear_search" | t }}"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+  <div class="sf-backdrop" data-drawer-backdrop hidden></div>
+  <div
+    class="sf-panel"
+    id="smart-filter-panel"
+    data-drawer-panel
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="smart-filter-title"
+  >
+    <div class="sf-header">
+      <div class="sf-title" id="smart-filter-title" data-title>{{ "blocks.collection_filters.filter" | t }}</div>
+      <button type="button" class="sf-clear-all" data-clear-all hidden disabled>
+        {{ "blocks.collection_filters.clear_all" | t }}
+      </button>
+      <button
+        type="button"
+        class="sf-close"
+        data-drawer-close
+        aria-label="{{ "blocks.collection_filters.close" | t }}"
+      >
+        ×
+      </button>
+      <div class="sf-chips-slot" data-filter-chips hidden></div>
+    </div>
+    <div class="sf-facets" data-facets>
+      <div class="sf-skeleton" data-skeleton aria-hidden="true">
+        <div class="sf-skeleton-facet">
+          <span class="sf-skeleton-label"></span>
+          <span class="sf-skeleton-line"></span>
+          <span class="sf-skeleton-line"></span>
+          <span class="sf-skeleton-line is-short"></span>
+        </div>
+        <div class="sf-skeleton-facet">
+          <span class="sf-skeleton-label"></span>
+          <span class="sf-skeleton-line"></span>
+          <span class="sf-skeleton-line is-short"></span>
+        </div>
+        <div class="sf-skeleton-facet">
+          <span class="sf-skeleton-label"></span>
+          <span class="sf-skeleton-line"></span>
+          <span class="sf-skeleton-line"></span>
+          <span class="sf-skeleton-line is-short"></span>
+        </div>
+      </div>
+    </div>
+    <div class="sf-status" data-status aria-live="polite"></div>
+  </div>
+</div>
+
+{% endunless %}
+{% schema %}
+{
+  "name": "t:blocks.collection_filters.name",
+  "target": "section",
+  "enabled_on": {
+    "templates": ["collection", "search"]
+  },
+  "stylesheet": "smart-filter.min.css",
+  "javascript": "smart-filter.min.js",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "disable_native_filter_hiding",
+      "label": "Disable native filter hiding",
+      "default": false,
+      "info": "Leave the theme filters and product grid untouched."
+    }
+  ]
+}
+{% endschema %}

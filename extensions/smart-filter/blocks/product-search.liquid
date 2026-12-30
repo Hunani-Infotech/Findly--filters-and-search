@@ -1,0 +1,83 @@
+{% comment %}
+  Product search UI temporarily disabled (theme conflict).
+  Keep the block schema so existing placements do not error, and render nothing.
+  Stylesheet and javascript stay off this schema while the body renders nothing,
+  so Shopify does not inject those assets.
+{% endcomment %}
+{% if false %}
+<script src="{{ 'smart-filter-privacy.min.js' | asset_url }}" defer></script>
+<script src="{{ 'smart-filter-dom.min.js' | asset_url }}" defer></script>
+<div
+  class="smart-filter-search"
+  data-proxy-base="/apps/smart-filter"
+  data-show-images="{% if block.settings.show_images %}true{% else %}false{% endif %}"
+  data-locale="{{ request.locale.iso_code }}"
+  data-country="{{ localization.country.iso_code }}"
+  data-currency="{{ cart.currency.iso_code }}"
+  data-company-location="{% if customer.current_location %}{{ customer.current_location.id }}{% endif %}"
+  {{ block.shopify_attributes }}
+>
+  <form class="sf-search-form" data-search-form role="search">
+    <label class="sf-search-label vis-hidden" for="smart-filter-search-q-{{ block.id }}">
+      {{ "blocks.product_search.label" | t }}
+    </label>
+    <div class="sf-search-row">
+      <input
+        id="smart-filter-search-q-{{ block.id }}"
+        class="sf-search-input"
+        type="search"
+        name="q"
+        autocomplete="off"
+        enterkeyhint="search"
+        data-search-input
+        placeholder="{{ block.settings.placeholder | escape }}"
+      >
+      <button class="sf-search-submit" type="submit" data-search-submit>
+        {{ "blocks.product_search.submit" | t }}
+      </button>
+    </div>
+  </form>
+  <div class="sf-search-status" data-status aria-live="polite"></div>
+  <div
+    class="sf-search-empty"
+    data-empty
+    role="status"
+    hidden
+  >
+    <p class="sf-search-empty-heading">{{ "blocks.product_search.empty" | t }}</p>
+    <p class="sf-search-empty-text">{{ "blocks.product_search.empty_copy" | t }}</p>
+    <button type="button" class="sf-search-clear" data-clear-query>
+      {{ "blocks.product_search.clear_query" | t }}
+    </button>
+  </div>
+  <p class="sf-search-suggest-heading" data-suggest-heading hidden>{{ "blocks.product_search.suggested" | t }}</p>
+  <ul class="sf-search-results sf-search-suggestions" data-suggestions role="list" hidden></ul>
+  <ul class="sf-search-results sf-search-collections" data-suggest-collections role="list" hidden></ul>
+  <ul class="sf-search-results" data-results role="list"></ul>
+</div>
+{% endif %}
+
+{% schema %}
+{
+  "name": "t:blocks.product_search.name",
+  "target": "section",
+  "enabled_on": {
+    "templates": ["search"],
+    "groups": ["header"]
+  },
+  "settings": [
+    {
+      "type": "text",
+      "id": "placeholder",
+      "label": "t:blocks.product_search.settings.placeholder.label",
+      "default": "Search products"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_images",
+      "label": "t:blocks.product_search.settings.show_images.label",
+      "default": true
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,60 @@
+# Build order — verification gate
+
+**Do not treat App Store submit as done until live Hostinger + storefront QA pass**, then finish Partner listing from `docs/partner-listing.md`. Compiling / `tsc` alone is not enough.
+
+## Product scope (current)
+
+**Shipped in repo:** collection filters, collection-page search, analytics for filter usage, translation, Theme App Extension, Development / Standard / Pro / Plus billing, compliance webhooks.
+
+## Still out of scope for submit copy
+
+Do **not** advertise or treat as finished:
+
+- AI/ML semantic ranking, embeddings
+- Custom theme editor / drag-drop widget builder beyond basic position (+ accent / counts)
+
+Live Hostinger health and storefront QA are verified. Remaining gate: Partner Dashboard listing + submit (`docs/partner-listing.md`).
+
+| Step | Description | Status |
+|------|-------------|--------|
+| 1 | Scaffold + Prisma + Postgres connection | **VERIFIED** (data on **Supabase**). Re-run `verify-step1.mjs` against `DATABASE_URL`. |
+| 2 | Auth/session E2E install on dev store | **VERIFIED** — `verify-step2.mjs` → `STEP2_OK` (offline Session for `findly-test-store.myshopify.com`) |
+| 3 | Data models + migrations applied | **CODE COMPLETE** — Prisma schema + migrations in repo |
+| 4 | Bulk sync on install (50+ products) | **CODE COMPLETE** — live sync proof is AS-Q1 / AS-P1 |
+| 5 | Incremental webhook sync | **CODE COMPLETE** — live proof is AS-Q2 |
+| 6 | Admin: collection list + filter config | **CODE COMPLETE** — `/app/filters`, collections |
+| 7 | Admin: metafield mapping | **CODE COMPLETE** — Settings → Metafields |
+| 8 | Theme extension: static filter UI | **CODE COMPLETE** — Collection filters block + embed |
+| 9 | Theme extension: filter logic | **CODE COMPLETE** — `verify:b5` / storefront proxy |
+| 10 | Storefront search (collection page) | **CODE COMPLETE** — collection-page search field. The separate theme search section renders nothing. |
+| 11 | Billing | **CODE COMPLETE** — Free / Standard / Pro / Plus in `billing.server.ts`. Live charges: AS-B5–B7; production `BILLING_TEST_MODE=false` is AS-P4 |
+| 12 | Compliance webhooks | **CODE COMPLETE** — GDPR trio + uninstall. Live delivery: AS-C6 |
+| 13 | Manual QA (filters + search + theme) | **CODE GATE PASS** (`npm run verify:b5` → `STEPB5_OK`). Live theme clicks still required for final storefront sign-off (AS-Q*). |
+
+## Unblock step 1 (Postgres)
+
+Pick one:
+
+1. **Supabase (current):** set both URLs in `.env`, then `npm install` and `npm run dev`.
+   - `DATABASE_URL` — pooled (port 6543) with `pgbouncer=true&sslmode=require`
+   - `DIRECT_URL` — direct (port 5432) with `sslmode=require`
+   `npm run dev` may also start unused local Postgres on `5432` if that port is free; Prisma ignores it while `.env` points at Supabase. Catalog was copied from local `smart_filter` — do not drop the local DB until the app is confirmed.
+2. **Local Postgres rollback:** comment the Supabase URLs, restore `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/smart_filter?schema=public`, and `npm run dev`. Data stays in gitignored `.local/`.
+
+Verify (uses whatever `DATABASE_URL` / `DIRECT_URL` are in `.env`):
+```powershell
+node .\node_modules\prisma\build\index.js migrate deploy
+node .\scripts\verify-step1.mjs
+```
+
+## Unblock step 2 (Shopify auth)
+
+1. Create / open a Partner app → copy API key + secret into `.env`
+2. Set `client_id` in `shopify.app.toml` to the API key
+3. Install Shopify CLI: `npm i -g @shopify/cli`
+4. Run `npm run dev`, install on a development store
+5. Confirm a `Session` row exists for that shop in Postgres
+
+## After code-complete steps
+
+Repo product code for filters + search + billing + compliance is in place. Production + live QA are signed off. Next gate is **Partner listing + App Store submit** (`docs/partner-listing.md`), not re-implementing step 10.
