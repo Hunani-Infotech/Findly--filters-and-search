@@ -95,7 +95,7 @@
     "@shopify/shopify-api": "^13.1.0",
     "@shopify/shopify-app-react-router": "^1.1.0",
     "@shopify/shopify-app-session-storage-prisma": "^9.0.0",
-    "chalk": "^5.6.2",
+    "chalk": "^6.0.1",
     "express": "^4.21.0",
     "isbot": "^5.1.31",
     "nodemailer": "^9.0.5",
