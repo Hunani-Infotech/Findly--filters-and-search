@@ -89,7 +89,7 @@
     "@react-router/express": "^7.18.2",
     "@react-router/fs-routes": "^7.18.2",
     "@react-router/node": "^7.18.2",
-    "@shopify/app-bridge-react": "^4.2.13",
+    "@shopify/app-bridge-react": "^4.3.1",
     "@shopify/polaris": "^13.9.5",
     "@shopify/polaris-icons": "^9.3.1",
     "@shopify/shopify-api": "^13.1.0",
