@@ -83,7 +83,7 @@
     "node": ">=22.12.0"
   },
   "dependencies": {
-    "@prisma/adapter-pg": "^6.19.3",
+    "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^6.19.3",
     "@react-router/dev": "^7.18.2",
     "@react-router/express": "^7.18.2",
