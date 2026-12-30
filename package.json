@@ -109,7 +109,7 @@
     "vite-tsconfig-paths": "^6.0.4"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@shopify/api-codegen-preset": "^2.0.0",
     "@shopify/cli": "^4.6.1",
     "@shopify/polaris-types": "1.0.1",
