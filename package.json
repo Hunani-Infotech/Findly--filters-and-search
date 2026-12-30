@@ -93,7 +93,7 @@
     "@shopify/polaris": "^13.9.5",
     "@shopify/polaris-icons": "^9.3.1",
     "@shopify/shopify-api": "^13.1.0",
-    "@shopify/shopify-app-react-router": "^1.1.0",
+    "@shopify/shopify-app-react-router": "^4.0.4",
     "@shopify/shopify-app-session-storage-prisma": "^9.0.0",
     "chalk": "^5.6.2",
     "express": "^4.21.0",
